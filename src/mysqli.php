@@ -25,7 +25,7 @@ class Mysqli
 
 		$result = mysqli_query($this->wasmysqli,$sql);
 		$rs = mysqli_fetch_array( $result );
-		return($rs[0]);
+		return $rs[0] ?? null;
 	}
 
 	function req($sql)
