@@ -9,14 +9,13 @@ class Mysqli
 	public function __construct($host,$user,$pass,$bdd)
     {
 		mb_internal_encoding("UTF-8");
-		$this->wasmysqli = mysqli_connect($host,$user,$pass);
-		mysqli_select_db($this->wasmysqli, $bdd) or die ("no database"); 
-		
+		// connexion directe sur la base + jeu de caractères côté client (fiabilise esc()) - 12/2026
+		$this->wasmysqli = mysqli_connect($host,$user,$pass,$bdd);
 		if (!$this->wasmysqli) {
-		printf("Echec de la connexion : %s\n", mysqli_connect_error());
-		exit();
+			printf("Echec de la connexion : %s\n", mysqli_connect_error());
+			exit();
 		}
-		mysqli_query($this->wasmysqli,"SET NAMES 'UTF8'");
+		mysqli_set_charset($this->wasmysqli, 'utf8');
     }
 	
 		
@@ -24,6 +23,7 @@ class Mysqli
 	{
 
 		$result = mysqli_query($this->wasmysqli,$sql);
+		if (!($result instanceof \mysqli_result)) { return null; }
 		$rs = mysqli_fetch_array( $result );
 		return $rs[0] ?? null;
 	}
@@ -35,13 +35,20 @@ class Mysqli
 		return($result);
 	}
 
+	// PHP 8.1+ : une requête en erreur lève une exception ; on la journalise et on continue (comportement PHP 7) - 12/2026
 	function req_mass($sqls)
 	{
-
+		$erreurs = 0;
 		for($i = 0; $i < sizeof($sqls); $i++)
 		{
-			mysqli_query($this->wasmysqli,$sqls[$i]);
+			try {
+				if (mysqli_query($this->wasmysqli,$sqls[$i]) === false) { $erreurs++; }
+			} catch (\mysqli_sql_exception $e) {
+				$erreurs++;
+				error_log('req_mass : '.$e->getMessage().' - '.mb_substr($sqls[$i], 0, 300));
+			}
 		}
+		return $erreurs;
 	}
 	
 	function sql_encode($var)
@@ -62,6 +69,7 @@ class Mysqli
 	function sta($sql)
 	{
 		$result = mysqli_query($this->wasmysqli,$sql);
+		if (!($result instanceof \mysqli_result)) { return array(); }
 		$fields = mysqli_fetch_fields($result);
 		$res = array();
 		$i = 0;
@@ -153,6 +161,7 @@ class Mysqli
 	
 	function inserts($ch,$val,$tbl)
 	{
+		if (empty($ch) || empty($val)) { return; }
 		$sql = "INSERT INTO ".$this->chformat($tbl)." ";
 		
 		$sql .= " (";
@@ -239,7 +248,7 @@ class Mysqli
 
 	function sql_update($champs,$table,$where = " WHERE 1 = 2 ",$mode = "exec")
 	{
-
+		if (empty($champs)) { return ($mode=="exec") ? null : ""; }
 		$sql = "UPDATE ".$table." SET ";
 		reset($champs);
 		for ($i = 0; $i <= (sizeof($champs)-1); $i++)
